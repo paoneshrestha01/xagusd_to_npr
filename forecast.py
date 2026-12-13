@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -130,13 +131,49 @@ def notify(content):
     if not re.fullmatch(r'https://discord\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/[A-Za-z0-9._-]+',url):
         raise ValueError('Set DISCORD_WEBHOOK_URL to a Discord channel webhook URL')
     body = json.dumps({'content':content,'allowed_mentions':{'parse':[]}}).encode()
-    request = Request(url+'?wait=true',data=body,headers={'Content-Type':'application/json'})
-    try:
-        with urlopen(request, timeout=12) as response:
-            if not json.load(response).get('id'):
-                raise ValueError('No confirmation')
-    except Exception:
-        raise RuntimeError('Discord delivery unconfirmed. Check the channel before retrying.') from None
+    headers = {
+        'Content-Type': 'application/json',
+        'User-Agent': 'DiscordBot (https://github.com/paoneshrestha01/xagusd_to_npr, 1.1)',
+    }
+    request = Request(url + '?wait=true', data=body, headers=headers)
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=15) as response:
+                raw = response.read()
+                status = response.status
+        except HTTPError as error:
+            with error:
+                status = error.code
+                raw = error.read(8192)
+        except OSError as error:
+            raise RuntimeError(f'Discord network error ({type(error).__name__}). Check the channel before retrying.') from None
+        try:
+            result = json.loads(raw)
+        except ValueError:
+            result = {}
+        if not isinstance(result, dict):
+            result = {}
+        if status == 200 and result.get('id'):
+            return
+        code = result.get('code')
+        detail = f'Discord HTTP {status}'
+        if isinstance(code, int):
+            detail += f' (API code {code})'
+        if status == 429 and attempt < 2:
+            delay = result.get('retry_after')
+            if isinstance(delay, (int, float)) and 0 <= delay <= 60:
+                time.sleep(delay + 0.5)
+                continue
+        hint = {
+            400: 'Check the message and channel type. Forum channels require a thread.',
+            401: 'Check the Discord webhook token.',
+            403: 'Request denied. Check channel access or network filtering.',
+            404: 'Check whether the webhook still exists and update DISCORD_WEBHOOK_URL.',
+            429: 'Discord rate limit reached.',
+        }.get(status, 'Delivery unconfirmed. Check the channel before retrying.')
+        if b'1010' in raw and status == 403:
+            hint = 'Cloudflare rejected the client signature (1010).'
+        raise RuntimeError(f'{detail}. {hint}')
 
 
 def run():
