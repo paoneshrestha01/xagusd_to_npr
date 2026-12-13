@@ -21,7 +21,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             python3 forecast.py --prepare
           else
-            python3 forecast.py --replay
+            python3 forecast.py --manual
           fi | tee "$RUNNER_TEMP/silver-report.txt"
         shell: bash
       - name: Notify Discord on every attempt
@@ -36,7 +36,7 @@ jobs:
           from forecast import notify
 
           env = os.environ
-          trigger = "Scheduled" if env["GITHUB_EVENT_NAME"] == "schedule" else "Manual replay"
+          trigger = "Scheduled" if env["GITHUB_EVENT_NAME"] == "schedule" else "Manual · Latest silver"
           heading = f"**{trigger} · Run {env['GITHUB_RUN_NUMBER']} · Attempt {env['GITHUB_RUN_ATTEMPT']}**"
           if env["REPORT_STATUS"] == "success":
               body = (Path(env["RUNNER_TEMP"]) / "silver-report.txt").read_text().strip()
@@ -47,7 +47,7 @@ jobs:
           print("Discord confirmed delivery.")
           PY
       - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'schedule'
+        if: always()
         with:
           name: nepal-silver-${{ github.run_id }}-${{ github.run_attempt }}
           path: forecast.json

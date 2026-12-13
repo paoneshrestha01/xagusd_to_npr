@@ -75,6 +75,15 @@ def archive_quote(history, day):
     return stamp, history[stamp]
 
 
+def live_quote():
+    quote = json.loads(get(SPOT, 8))
+    stamp = datetime.fromisoformat(quote['updatedAt'].replace('Z', '+00:00'))
+    price = float(quote['price'])
+    if stamp.tzinfo is None or quote['symbol'] != 'XAG' or quote['currency'] != 'USD' or not 0 < price < 10000:
+        raise ValueError('Unexpected XAGUSD quote')
+    return stamp.astimezone(NPT), price
+
+
 def capture(end):
     best = None
     while now() < end:
@@ -83,11 +92,8 @@ def capture(end):
             time.sleep(min(30, seconds-40))
             continue
         try:
-            quote = json.loads(get(SPOT, 6))
-            stamp = datetime.fromisoformat(quote['updatedAt'].replace('Z','+00:00')).astimezone(NPT)
-            price = float(quote['price'])
-            if (quote['symbol']=='XAG' and quote['currency']=='USD' and 0 < price < 10000
-                    and end-timedelta(seconds=45) <= stamp <= min(end,now())
+            stamp, price = live_quote()
+            if (end-timedelta(seconds=45) <= stamp <= min(end,now())
                     and (best is None or stamp > best[0])):
                 best = stamp,price
         except (OSError, ValueError, KeyError, TypeError):
@@ -96,15 +102,16 @@ def capture(end):
     return best
 
 
-def estimate(day, local, fx, history, snapshot=None):
+def estimate(day, local, fx, history, snapshot=None, *, as_of=None):
     previous = max(d for d in local if d < day and d.weekday()!=5)
     if day-previous > 7*DAY:
         raise ValueError('Previous Nepal quote is too old')
     prior_time, prior_spot = archive_quote(history,previous)
     stamp, spot = snapshot or archive_quote(history,day)
-    if stamp > cutoff(day) or stamp <= prior_time:
+    if stamp > (as_of or cutoff(day)) or stamp < prior_time or (as_of is None and stamp == prior_time):
         raise ValueError('Invalid quote timing')
-    fx_day = max(d for d in fx if d < day)
+    fx_limit = as_of.date() if as_of else day - DAY
+    fx_day = max(d for d in fx if d <= fx_limit)
     prev_fx_day = max(d for d in fx if d < previous)
     if day-fx_day > 4*DAY or previous-prev_fx_day > 4*DAY:
         raise ValueError('USD/NPR history is stale')
@@ -124,6 +131,56 @@ def message(row):
             f"XAGUSD · ${row['spot']:.4f}/oz · {row['timestamp']} · {row['source']}\n"
             f"USD/NPR · {row['fx']:.2f} on {row['fx_date']}\n"
             "Estimate for the expected publication. Holiday schedule may vary.")
+
+
+def manual_update():
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        tasks = [pool.submit(get, url, 35) for url in (SILVER, FX, ARCHIVE)]
+        local_raw, fx_raw, archive_raw = [job.result() for job in tasks]
+    local = rates(local_raw, 'price')
+    fx = rates(fx_raw, 'USD')
+    history = bars(archive_raw)
+    try:
+        live = live_quote()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        live = None
+    checked = now()
+    today = checked.date()
+    last = max(d for d in local if d <= today and d.weekday() != 5)
+    fx_date = max(d for d in fx if d <= today)
+    stamp = max(t for t in history if t <= checked)
+    spot = history[stamp]
+    source = 'Dukascopy 15m close'
+    if live and stamp <= live[0] <= checked:
+        stamp, spot = live
+        source = 'Gold API update'
+
+    print(f'Checked {checked:%Y-%m-%d %H:%M:%S} NPT')
+    print(f'XAGUSD · ${spot:.4f}/oz · {stamp:%Y-%m-%d %H:%M:%S} NPT ({source})')
+    print(f'Nepal silver · NPR {local[last]:,.0f}/tola · {last}')
+    print(f'USD/NPR · {fx[fx_date]:.2f} · {fx_date}')
+    print('Nepal and FX feeds provide dates only.')
+    target = last + DAY
+    if target.weekday() == 5:
+        target += DAY
+    if target < today or (target == today and checked.hour >= 12):
+        print('Publication status uncertain. Waiting for an updated Nepal rate.')
+        return
+    if checked - stamp > timedelta(hours=72):
+        print('Spot data too old for a forecast.')
+        return
+    if checked - stamp > timedelta(minutes=15):
+        print('Using an older quote. The market may be closed or the feed delayed.')
+    try:
+        row = estimate(target, local, fx, history, (stamp, spot), as_of=checked)
+    except ValueError as error:
+        print(f'Estimate unavailable · {error}')
+        return
+    row.update(source=source, created=checked.isoformat(), mode='manual')
+    Path('forecast.json').write_text(json.dumps(row, indent=2))
+    print(f"**Provisional estimate for {target} · NPR {row['prediction']:,.0f}/tola ({row['change']:+,.0f})**")
+    if target == today and checked >= cutoff(today):
+        print('After the scheduled cutoff. Publication may already have occurred.')
 
 
 def notify(content):
@@ -182,7 +239,11 @@ def run():
     mode.add_argument('--replay', action='store_true')
     mode.add_argument('--send', action='store_true')
     mode.add_argument('--prepare', action='store_true')
+    mode.add_argument('--manual', action='store_true')
     args = parser.parse_args()
+    if args.manual:
+        manual_update()
+        return
     if args.replay:
         data = json.loads(Path('replay.json').read_text())
         local = {date.fromisoformat(k):v for k,v in data['local'].items()}

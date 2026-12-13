@@ -6,7 +6,9 @@ Use the XAGUSD quote ending at **09:30 Kathmandu time** on the expected Nepal pu
 
 1. Extract the ZIP and put its contents at the repository root on the default branch. Include the hidden `.github/workflows/silver.yml` path. The root should contain `forecast.py` and `replay.json`. Git preserves the hidden folder when you commit it.
 2. In the desired Discord channel, open **Edit Channel → Integrations → Webhooks**, create a webhook and copy its URL. In GitHub open **Settings → Secrets and variables → Actions → New repository secret**. Name it `DISCORD_WEBHOOK_URL` and paste the URL as its value.
-3. Enable Actions. Select **Actions → Nepal silver → Run workflow** to send a clearly labeled December 11 replay to Discord. Expect NPR 3,185 versus NPR 3,135 published. Scheduled attempts capture the live forecast. Every run and rerun attempts one Discord message with the run number, attempt and log link. Failed forecast steps and already-published rates produce status messages.
+3. Enable Actions. Select **Actions → Nepal silver → Run workflow** for an immediate update on Discord. Manual runs fetch the newest timestamped XAGUSD quote available from Gold API or the completed 15-minute archive, plus the latest Nepal and FX rates. Only spot provides a time of day. Each attempt includes the run and attempt numbers and a log link.
+
+Manual estimates use the latest available spot and FX, so their accuracy can differ from the 09:30 study. They target the next expected Sunday–Friday publication. If the local feed still lacks today's expected price at noon, the update reports prices and flags uncertain publication status. The same applies when the expected publication is overdue. For offline testing only, use `python3 forecast.py --replay`.
 
 The Action uses Python 3.11+ on Ubuntu and has read-only repository permissions. It may wait on the runner for about 17 minutes on each scheduled day. Scheduled jobs can be delayed or dropped. Review the Actions logs if a message is missing. A successful forecast produces a JSON artifact with the previous and current spot, FX and quote timestamps.
 
