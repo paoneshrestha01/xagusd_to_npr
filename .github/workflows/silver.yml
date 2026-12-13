@@ -1,0 +1,32 @@
+name: Nepal silver
+on:
+  schedule:
+    - cron: '28 3 * * 0-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: nepal-silver
+  cancel-in-progress: false
+jobs:
+  silver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay December 11 offline
+        run: python3 forecast.py --replay
+      - name: Capture and notify
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 forecast.py --send
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'schedule'
+        with:
+          name: nepal-silver-${{ github.run_id }}
+          path: forecast.json
+          if-no-files-found: ignore
