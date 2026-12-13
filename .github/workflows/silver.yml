@@ -6,27 +6,49 @@ on:
 
 permissions:
   contents: read
-concurrency:
-  group: nepal-silver
-  cancel-in-progress: false
 jobs:
   silver:
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Replay December 11 offline
-        run: python3 forecast.py --replay
-      - name: Capture and notify
-        if: github.event_name == 'schedule' && github.run_attempt == 1
+      - name: Prepare silver update
+        id: report
+        timeout-minutes: 28
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python3 forecast.py --prepare
+          else
+            python3 forecast.py --replay
+          fi | tee "$RUNNER_TEMP/silver-report.txt"
+        shell: bash
+      - name: Notify Discord on every attempt
+        if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python3 forecast.py --send
+          REPORT_STATUS: ${{ steps.report.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from forecast import notify
+
+          env = os.environ
+          trigger = "Scheduled" if env["GITHUB_EVENT_NAME"] == "schedule" else "Manual replay"
+          heading = f"**{trigger} · Run {env['GITHUB_RUN_NUMBER']} · Attempt {env['GITHUB_RUN_ATTEMPT']}**"
+          if env["REPORT_STATUS"] == "success":
+              body = (Path(env["RUNNER_TEMP"]) / "silver-report.txt").read_text().strip()
+          else:
+              body = "Silver update failed. Check the workflow log."
+          link = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+          notify(f"{heading}\n{body[:1500]}\n<{link}>")
+          print("Discord confirmed delivery.")
+          PY
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'schedule'
         with:
-          name: nepal-silver-${{ github.run_id }}
+          name: nepal-silver-${{ github.run_id }}-${{ github.run_attempt }}
           path: forecast.json
           if-no-files-found: ignore

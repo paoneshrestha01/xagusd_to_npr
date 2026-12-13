@@ -6,7 +6,7 @@ Use the XAGUSD quote ending at **09:30 Kathmandu time** on the expected Nepal pu
 
 1. Extract the ZIP and put its contents at the repository root on the default branch. Include the hidden `.github/workflows/silver.yml` path. The root should contain `forecast.py` and `replay.json`. Git preserves the hidden folder when you commit it.
 2. In the desired Discord channel, open **Edit Channel → Integrations → Webhooks**, create a webhook and copy its URL. In GitHub open **Settings → Secrets and variables → Actions → New repository secret**. Name it `DISCORD_WEBHOOK_URL` and paste the URL as its value.
-3. Enable Actions. Select **Actions → Nepal silver → Run workflow** to replay December 11 offline. Expect NPR 3,185 versus NPR 3,135 published. Manual runs only replay the example. Scheduled first attempts send one alert to the configured channel. A rerun skips delivery.
+3. Enable Actions. Select **Actions → Nepal silver → Run workflow** to send a clearly labeled December 11 replay to Discord. Expect NPR 3,185 versus NPR 3,135 published. Scheduled attempts capture the live forecast. Every run and rerun attempts one Discord message with the run number, attempt and log link. Failed forecast steps and already-published rates produce status messages.
 
 The Action uses Python 3.11+ on Ubuntu and has read-only repository permissions. It may wait on the runner for about 17 minutes on each scheduled day. Scheduled jobs can be delayed or dropped. Review the Actions logs if a message is missing. A successful forecast produces a JSON artifact with the previous and current spot, FX and quote timestamps.
 
@@ -14,7 +14,7 @@ The Action uses Python 3.11+ on Ubuntu and has read-only repository permissions.
 
 The local rate is an estimate in NPR per tola for an expected publication day. Monday through Friday the runner polls [Gold API](https://gold-api.com/) near 09:30 for a quote timestamped in the last 45 seconds before or at cutoff. The archive provider can lag. A late run needs the exact archived 09:30 bar. Sunday uses the archived weekend close. A provider timestamp can differ from the last actual trade time.
 
-If a Nepal quote for the target date already appears in the local source, the job skips notification. If inputs fail validation or the runner misses the 09:58 deadline, the job fails without sending. Local publication mirrors may lag. The holiday calendar and the exact time of release are unknown. A holiday can receive a forecast. Previous Nepal quotes older than seven days and FX more than four days old are rejected.
+If a Nepal quote already appears, Discord receives a publication status. If inputs fail validation or the runner misses the 09:58 deadline, Discord receives a failure message. Local publication mirrors may lag. The holiday calendar and the exact time of release are unknown. A holiday can receive a forecast. Previous Nepal quotes older than seven days and FX more than four days old are rejected.
 
 ## Reproduce the analysis
 

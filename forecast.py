@@ -144,6 +144,7 @@ def run():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--replay', action='store_true')
     mode.add_argument('--send', action='store_true')
+    mode.add_argument('--prepare', action='store_true')
     args = parser.parse_args()
     if args.replay:
         data = json.loads(Path('replay.json').read_text())
@@ -173,14 +174,15 @@ def run():
         history = bars(get(ARCHIVE))
     row = estimate(day,local,fx,history,snapshot)
     if day in local or day in rates(get(SILVER),'price'):
-        print('Already published. Skipping alert.')
+        print(f'Nepal silver for {day} is already published. Forecast skipped.')
         return
     if now() >= end+timedelta(minutes=28):
         raise RuntimeError('Past delivery deadline')
     row['created'] = now().isoformat()
     Path('forecast.json').write_text(json.dumps(row,indent=2))
     print(message(row))
-    notify(message(row))
+    if args.send:
+        notify(message(row))
 
 
 if __name__ == '__main__':
